@@ -1,3 +1,34 @@
+# CEF Resolver | Chromium 156 desktop build
+
+This fork tracks CEF 156.0.35 (ee5e2fa6b9f1e76853dbb0e88f866bbbca58ee78)
+with Chromium 156.0.8078.149 (9f3bdf990179fe1c34dbeb23fef51d8b854c6410).
+It is an independent source build. Upstream binaries do not contain this change.
+
+The [desktop resolver patch](patch/patches/desktop_resolver.patch) runs through
+the CEF patcher. On Windows, macOS and Linux it removes system and platform
+resolver tasks from Chromium's host resolver queue. Existing cache, hosts,
+built-in DNS and secure DNS tasks retain their relative order. If no eligible
+resolver remains, resolution fails. The synchronous AddressInfo backend
+reports a name miss instead of calling the native address resolver.
+
+This does not enable a DNS provider or override a proxy. Explicit system-only
+requests and names requiring OS services may fail. Multicast DNS, third-party
+libraries, system services and native application code have separate behavior.
+This is not a system-wide network policy.
+
+## Validation status
+
+Source patch application has been checked on the pinned Chromium files.
+Binary validation is pending. The target distribution is Windows x64 Release
+minimal. macOS and Linux builds are not certified.
+
+Build from the release-156 branch using the upstream CEF source build process
+and the revisions in CHROMIUM_BUILD_COMPATIBILITY.txt. Run the Chromium
+net_unittests filter HostResolverSystemTaskTest.DesktopNoNativeLookup and
+test the resulting distribution in a fresh CEF application before deployment.
+
+---
+
 The Chromium Embedded Framework (CEF) is a simple framework for embedding Chromium-based browsers in other applications.
 
 # Quick Links

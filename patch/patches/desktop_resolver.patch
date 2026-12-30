@@ -1,0 +1,78 @@
+diff --git net/dns/address_info.cc net/dns/address_info.cc
+--- net/dns/address_info.cc
++++ net/dns/address_info.cc
+@@ -177,6 +177,16 @@
+     const addrinfo* hints,
+     int* out_os_error,
+     handles::NetworkHandle network) {
++#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
++  // Direct users of AddressInfo cannot run an asynchronous Chromium DNS
++  // transaction here. Report a normal name miss without invoking libc/Winsock.
++#if BUILDFLAG(IS_WIN)
++  *out_os_error = WSAHOST_NOT_FOUND;
++#else
++  *out_os_error = EAI_NONAME;
++#endif
++  return {nullptr, [](addrinfo*) {}};
++#else
+   addrinfo* ai;
+   // We wrap freeaddrinfo() in a lambda just in case some operating systems use
+   // a different signature for it.
+@@ -210,6 +220,7 @@
+ 
+   rv.reset(ai);
+   return rv;
++#endif
+ }
+ 
+ }  // namespace net
+diff --git net/dns/host_resolver_manager.cc net/dns/host_resolver_manager.cc
+--- net/dns/host_resolver_manager.cc
++++ net/dns/host_resolver_manager.cc
+@@ -1529,6 +1529,14 @@
+       break;
+   }
+ 
++#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
++  // Desktop CEF uses the configured Chromium DNS client. Keep cache, hosts
++  // and secure DNS ordering, but never schedule a platform fallback. A
++  // system-only request with no local answer has no eligible network task.
++  std::erase(*out_tasks, TaskType::SYSTEM);
++  std::erase(*out_tasks, TaskType::DNS_PLATFORM);
++#endif
++
+   // `HOST_RESOLVER_CANONNAME` is only supported through system resolution.
+   if (job_key.flags & HOST_RESOLVER_CANONNAME) {
+     DCHECK(std::ranges::find(*out_tasks, TaskType::DNS) == out_tasks->end());
+diff --git net/dns/host_resolver_system_task_unittest.cc net/dns/host_resolver_system_task_unittest.cc
+--- net/dns/host_resolver_system_task_unittest.cc
++++ net/dns/host_resolver_system_task_unittest.cc
+@@ -13,6 +13,7 @@
+ #include <string_view>
+ 
+ #include "base/time/time.h"
++#include "build/build_config.h"
+ #include "net/base/address_list.h"
+ #include "net/base/ip_address.h"
+ #include "net/base/ip_endpoint.h"
+@@ -29,6 +30,20 @@
+ namespace net {
+ namespace {
+ 
++#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
++TEST(HostResolverSystemTaskTest, DesktopNoNativeLookup) {
++  // A literal normally succeeds in getaddrinfo, even on an offline host.
++  // Literal handling in Chromium's higher-level resolver remains available.
++  AddressList addresses;
++  int os_error = 0;
++  EXPECT_EQ(ERR_NAME_NOT_RESOLVED,
++            SystemHostResolverCall("127.0.0.1", ADDRESS_FAMILY_IPV4, 0,
++                                   &addresses, &os_error));
++  EXPECT_TRUE(addresses.empty());
++  EXPECT_NE(0, os_error);
++}
++#endif
++
+ TEST(HostResolverSystemTaskTest, ConvertResults) {
+   const IPEndPoint kExpectedIpv4(IPAddress(192, 0, 2, 45), 51123);
+   const IPEndPoint kExpectedIpv6(
