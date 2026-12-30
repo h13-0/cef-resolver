@@ -1,0 +1,140 @@
+diff --git third_party/grpc/source/src/core/lib/event_engine/windows/native_windows_dns_resolver.cc third_party/grpc/source/src/core/lib/event_engine/windows/native_windows_dns_resolver.cc
+--- third_party/grpc/source/src/core/lib/event_engine/windows/native_windows_dns_resolver.cc
++++ third_party/grpc/source/src/core/lib/event_engine/windows/native_windows_dns_resolver.cc
+@@ -22,7 +22,9 @@
+ #include <string>
+ 
+ #include "absl/strings/str_cat.h"
++#include "absl/strings/numbers.h"
+ #include "absl/strings/str_format.h"
++#include "src/core/lib/address_utils/parse_address.h"
+ #include "src/core/lib/event_engine/windows/native_windows_dns_resolver.h"
+ #include "src/core/lib/iomgr/error.h"
+ #include "src/core/util/host_port.h"
+@@ -48,27 +50,18 @@
+     }
+     port = std::string(default_port);
+   }
+-  // Call getaddrinfo
+-  struct addrinfo hints;
+-  memset(&hints, 0, sizeof(hints));
+-  hints.ai_family = AF_UNSPEC;      // ipv4 or ipv6
+-  hints.ai_socktype = SOCK_STREAM;  // stream socket
+-  hints.ai_flags = AI_PASSIVE;      // for wildcard IP address
+-  struct addrinfo* result = nullptr;
+-  int getaddrinfo_error =
+-      getaddrinfo(host.c_str(), port.c_str(), &hints, &result);
+-  if (getaddrinfo_error != 0) {
+-    return absl::UnknownError(
+-        absl::StrFormat("Address lookup failed for %s os_error: %s", name,
+-                        grpc_core::StatusToString(
+-                            GRPC_WSA_ERROR(WSAGetLastError(), "getaddrinfo"))
+-                            .c_str()));
++  // Keep literal endpoints usable without dispatching an OS hostname lookup.
++  int number = 0;
++  if (port == "http") {
++    number = 80;
++  } else if (port == "https") {
++    number = 443;
++  } else if (!absl::SimpleAtoi(port, &number) || number < 0 || number > 65535) {
++    return absl::InvalidArgumentError("Invalid port");
+   }
+-  // Success path: collect and return all addresses
+-  for (auto* resp = result; resp != nullptr; resp = resp->ai_next) {
+-    addresses.emplace_back(resp->ai_addr, resp->ai_addrlen);
+-  }
+-  if (result) freeaddrinfo(result);
++  auto parsed = grpc_core::StringToSockaddr(host, number);
++  if (!parsed.ok()) return parsed.status();
++  addresses.emplace_back(parsed->addr, parsed->len);
+   return addresses;
+ }
+ 
+diff --git third_party/grpc/source/src/core/lib/iomgr/resolve_address_windows.cc third_party/grpc/source/src/core/lib/iomgr/resolve_address_windows.cc
+--- third_party/grpc/source/src/core/lib/iomgr/resolve_address_windows.cc
++++ third_party/grpc/source/src/core/lib/iomgr/resolve_address_windows.cc
+@@ -29,7 +29,9 @@
+ 
+ #include <string>
+ 
++#include "absl/strings/numbers.h"
+ #include "absl/strings/str_format.h"
++#include "src/core/lib/address_utils/parse_address.h"
+ #include "src/core/lib/address_utils/sockaddr_utils.h"
+ #include "src/core/lib/event_engine/default_event_engine.h"
+ #include "src/core/lib/iomgr/block_annotate.h"
+@@ -96,60 +98,27 @@
+ NativeDNSResolver::LookupHostnameBlocking(absl::string_view name,
+                                           absl::string_view default_port) {
+   ExecCtx exec_ctx;
+-  struct addrinfo hints;
+-  struct addrinfo *result = NULL, *resp;
+-  int s;
+-  grpc_error_handle error;
+-  std::vector<grpc_resolved_address> addresses;
+-
+   // parse name, splitting it into host and port parts
+   std::string host;
+   std::string port;
+   SplitHostPort(name, &host, &port);
+   if (host.empty()) {
+-    error =
+-        GRPC_ERROR_CREATE(absl::StrFormat("unparsable host:port: '%s'", name));
+-    goto done;
++    return absl::InvalidArgumentError("Missing host");
+   }
+-  if (port.empty()) {
+-    if (default_port.empty()) {
+-      error = GRPC_ERROR_CREATE(absl::StrFormat("no port in name '%s'", name));
+-      goto done;
+-    }
+-    port = std::string(default_port);
++  if (port.empty()) port = std::string(default_port);
++
++  // Keep literal endpoints usable without dispatching an OS hostname lookup.
++  int number = 0;
++  if (port == "http") {
++    number = 80;
++  } else if (port == "https") {
++    number = 443;
++  } else if (!absl::SimpleAtoi(port, &number) || number < 0 || number > 65535) {
++    return absl::InvalidArgumentError("Invalid port");
+   }
+-
+-  // Call getaddrinfo
+-  memset(&hints, 0, sizeof(hints));
+-  hints.ai_family = AF_UNSPEC;      // ipv4 or ipv6
+-  hints.ai_socktype = SOCK_STREAM;  // stream socket
+-  hints.ai_flags = AI_PASSIVE;      // for wildcard IP address
+-
+-  GRPC_SCHEDULING_START_BLOCKING_REGION;
+-  s = getaddrinfo(host.c_str(), port.c_str(), &hints, &result);
+-  GRPC_SCHEDULING_END_BLOCKING_REGION;
+-  if (s != 0) {
+-    error = GRPC_WSA_ERROR(WSAGetLastError(), "getaddrinfo");
+-    goto done;
+-  }
+-
+-  // Success path: set addrs non-NULL, fill it in
+-  for (resp = result; resp != NULL; resp = resp->ai_next) {
+-    grpc_resolved_address addr;
+-    memcpy(&addr.addr, resp->ai_addr, resp->ai_addrlen);
+-    addr.len = resp->ai_addrlen;
+-    addresses.push_back(addr);
+-  }
+-
+-done:
+-  if (result) {
+-    freeaddrinfo(result);
+-  }
+-  if (error.ok()) {
+-    return addresses;
+-  }
+-  auto error_result = grpc_error_to_absl_status(error);
+-  return error_result;
++  auto parsed = grpc_core::StringToSockaddr(host, number);
++  if (!parsed.ok()) return parsed.status();
++  return std::vector<grpc_resolved_address>{*parsed};
+ }
+ 
+ void RunCallbackOnDefaultEventEngine(absl::AnyInvocable<void()> f) {
