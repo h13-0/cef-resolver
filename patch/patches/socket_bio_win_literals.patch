@@ -1,0 +1,47 @@
+diff --git crypto/bio/socket_helper.cc crypto/bio/socket_helper.cc
+--- crypto/bio/socket_helper.cc
++++ crypto/bio/socket_helper.cc
+@@ -47,6 +47,35 @@
+                                        socklen_t *out_addr_length,
+                                        const char *hostname,
+                                        const char *port_str) {
++#if defined(OPENSSL_WINDOWS)
++  // The socket BIO is independent of Chromium's network context.
++  *out_sock = -1;
++  unsigned port = 0;
++  if (!port_str || !*port_str || !hostname) return 0;
++  for (const char *p = port_str; *p; ++p) {
++    if (*p < '0' || *p > '9') return 0;
++    port = port * 10 + static_cast<unsigned>(*p - '0');
++    if (port > 65535) return 0;
++  }
++  sockaddr_in v4{};
++  sockaddr_in6 v6{};
++  OPENSSL_memset(out_addr, 0, sizeof(*out_addr));
++  if (inet_pton(AF_INET, hostname, &v4.sin_addr) == 1) {
++    v4.sin_family = AF_INET;
++    v4.sin_port = htons(static_cast<uint16_t>(port));
++    OPENSSL_memcpy(out_addr, &v4, sizeof(v4));
++    *out_addr_length = sizeof(v4);
++  } else if (inet_pton(AF_INET6, hostname, &v6.sin6_addr) == 1) {
++    v6.sin6_family = AF_INET6;
++    v6.sin6_port = htons(static_cast<uint16_t>(port));
++    OPENSSL_memcpy(out_addr, &v6, sizeof(v6));
++    *out_addr_length = sizeof(v6);
++  } else {
++    return 0;
++  }
++  *out_sock = static_cast<int>(socket(out_addr->ss_family, SOCK_STREAM, 0));
++  return *out_sock >= 0;
++#else
+   struct addrinfo hint, *result, *cur;
+   int ret;
+ 
+@@ -90,6 +119,7 @@
+ out:
+   freeaddrinfo(result);
+   return ret;
++#endif
+ }
+ 
+ int bio_socket_nbio(int sock, int on) {

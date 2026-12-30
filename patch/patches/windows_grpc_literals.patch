@@ -46,7 +46,7 @@ diff --git third_party/grpc/source/src/core/lib/event_engine/windows/native_wind
 -  if (result) freeaddrinfo(result);
 +  auto parsed = grpc_core::StringToSockaddr(host, number);
 +  if (!parsed.ok()) return parsed.status();
-+  addresses.emplace_back(parsed->addr, parsed->len);
++  addresses.emplace_back(reinterpret_cast<const sockaddr*>(parsed->addr), parsed->len);
    return addresses;
  }
  

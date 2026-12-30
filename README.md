@@ -13,7 +13,8 @@ reports a name miss instead of calling the native address resolver.
 
 Blink supplies its IPC resolver for WebRTC. The standalone WebRTC fallback
 on desktop and the two native Windows gRPC backends accept literal IP
-addresses only. Hostnames passed directly to those backends will fail.
+addresses only. Windows Perfetto sockets and the standalone socket BIO
+also use numeric addresses and numeric ports. Hostnames passed directly to those backends will fail.
 
 This does not enable a DNS provider or override a proxy. Explicit system-only
 requests and names requiring OS services may fail. Multicast DNS, third-party
