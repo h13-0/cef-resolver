@@ -23,14 +23,21 @@ This is not a system-wide network policy.
 
 ## Validation status
 
-Source patch application has been checked on the pinned Chromium files.
-Binary validation is pending. The target distribution is Windows x64 Release
-minimal. macOS and Linux builds are not certified.
+[156.0.35-r1](https://github.com/h13-0/cef-resolver/releases/tag/156.0.35-r1)
+is a Windows x64 Release Minimal build. The generated version is
+156.0.38-release-156.3683+g12e6ad5+chromium-156.0.8078.149. Use the tag
+to reproduce the binary source revision. macOS and Linux are untested.
 
-Build from the release-156 branch using the upstream CEF source build process
-and the revisions in CHROMIUM_BUILD_COMPATIBILITY.txt. Run the Chromium
-net_unittests filter HostResolverSystemTaskTest.DesktopNoNativeLookup and
-test the resulting distribution in a fresh CEF application before deployment.
+The release includes the build manifest, GN arguments, SHA-256 checksums,
+headers, matching PDBs and a test-only fixture patch. Local verification
+covered CEF API 15600, DNS controls, IP literals, localhost, HTTP CONNECT,
+HTTPS, WebSocket and SSE delivery and cancellation in both window modes.
+Apply net-test-fixture.patch in Chromium src before building net_unittests.
+Run the filter HostResolverSystemTaskTest.DesktopNoNativeLookup.
+
+Keep the API baseline fixed and increment the rN suffix for security,
+compatibility and crash fixes. Check upstream advisories before deployment.
+Each revision needs a fresh test run, binary manifest and matching symbols.
 
 ---
 
